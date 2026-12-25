@@ -15,6 +15,7 @@
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
 </head><body>
 <title>ClearLane</title>
+<meta name="claude:search" content="ClearLane is a phone-style app that checks what a traveller can bring into Singapore. Scan receipts or add items, set your trip details, and see which items are allowed, must be declared, need a permit or must be left behind. iOS-style screens with tabs, bottom sheets and animated results, like a customs declaration helper.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* Layout: iOS-style app shell. Sticky translucent nav bar, large titles, inset grouped lists, fixed tab bar, bottom sheets. */
@@ -220,7 +221,26 @@ button.row:active,a.row:active{background:var(--press)}
 @keyframes scanline{0%,100%{top:2%}50%{top:96%}}
 .ov-text{margin:8px 0 0;font-size:17px;font-weight:600}
 .ov-sub{margin:0;font-size:13px;color:rgba(235,235,245,.6)}
-@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+/* Motion */
+:root{--spring:cubic-bezier(.34,1.56,.64,1);--out:cubic-bezier(.2,.8,.2,1)}
+.rise{animation:rise .42s var(--out) both;animation-delay:calc(var(--i,0)*45ms)}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.verdict.reveal{animation:pop .55s var(--spring) both}
+.verdict.reveal .vsym{animation:pop .5s var(--spring) .12s both}
+@keyframes pop{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+.draw path,.draw circle{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .5s var(--out) .32s forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.badge.pop{animation:badge .45s var(--spring)}
+@keyframes badge{0%{transform:scale(.3)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+.tab .sym{transition:transform .12s ease-out}
+.tab:active .sym{transform:scale(.88)}
+.tab.bounce .sym{animation:bounce .42s var(--spring)}
+@keyframes bounce{0%{transform:scale(1)}35%{transform:scale(.8)}100%{transform:scale(1)}}
+.grab-zone{padding:2px 0 6px;touch-action:none;cursor:grab;flex:none}
+.sheet.dragging,.dim.dragging{transition:none!important}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}
+}
 </style>
 
 <header class="nav" id="nav"><div class="nav-in"><span></span><span class="nav-title" id="navTitle">ClearLane</span><span class="nav-r"><button class="nav-btn" id="navAdd" aria-label="Add item"></button></span></div></header>
@@ -290,7 +310,7 @@ button.row:active,a.row:active{background:var(--press)}
 
 <div class="dim" id="dim" hidden></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
-  <div class="grab"></div>
+  <div class="grab-zone" id="grabZone"><div class="grab"></div></div>
   <div class="sheet-nav" id="sheetNav"><span class="l"><button type="button" id="sheetL">Cancel</button></span><span class="ttl" id="sheetTitle"></span><span class="r"><button type="button" id="sheetR">Done</button></span></div>
   <div class="sheet-body" id="sheetBody"></div>
 </div>
@@ -308,6 +328,7 @@ button.row:active,a.row:active{background:var(--press)}
 (function(){
 "use strict";
 const API="/.netlify/functions/scan";
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $=id=>document.getElementById(id);
 
 /* ---------- symbols ---------- */
@@ -467,13 +488,49 @@ function evaluate(){
 /* ---------- navigation ---------- */
 const TABS={scan:{label:"Scan",icon:"viewfinder",title:"ClearLane"},results:{label:"Results",icon:"list",title:"Results"},trip:{label:"Trip",icon:"plane",title:"Trip"},rules:{label:"Rules",icon:"book",title:"Rules"}};
 let tab="scan";
-for(const k in TABS){const b=$("tab-"+k); b.innerHTML=svg(TABS[k].icon)+`<span>${TABS[k].label}</span>`; b.onclick=()=>go(k);}
+for(const k in TABS){const b=$("tab-"+k); b.innerHTML=svg(TABS[k].icon)+`<span>${TABS[k].label}</span>`; b.onclick=()=>{bounce(b);go(k);};}
 function go(k){
   if(!TABS[k]) return; tab=k;
   for(const t in TABS){$("scr-"+t).hidden=t!==k; $("tab-"+t).setAttribute("aria-selected",String(t===k));}
-  const s=$("scr-"+k); s.classList.remove("enter"); void s.offsetWidth; s.classList.add("enter");
+  const s=$("scr-"+k);
+  if(k==="results") renderResults({animate:true});
+  stagger(s);
   $("navTitle").textContent=TABS[k].title; $("navAdd").hidden=k!=="scan";
   window.scrollTo(0,0); onScroll();
+}
+function bounce(b){ if(reduce) return; b.classList.remove("bounce"); void b.offsetWidth; b.classList.add("bounce");
+  b.addEventListener("animationend",function f(e){ if(e.animationName==="bounce"){b.classList.remove("bounce");b.removeEventListener("animationend",f);} }); }
+function stagger(sec){
+  if(reduce) return; const els=[];
+  for(const c of sec.children){ if(/Body$/.test(c.id)) els.push(...c.children); else els.push(c); }
+  els.forEach((el,i)=>{ el.classList.remove("rise"); void el.offsetWidth; el.style.setProperty("--i",Math.min(i,8)); el.classList.add("rise");
+    el.addEventListener("animationend",function f(e){ if(e.target===el&&e.animationName==="rise"){el.classList.remove("rise");el.removeEventListener("animationend",f);} }); });
+}
+function countUp(el,n,label){
+  el.textContent=`0 ${label}`; const d=650; let t0=0;
+  setTimeout(()=>requestAnimationFrame(function step(t){ if(!t0) t0=t; const p=Math.min(1,(t-t0)/d), e=1-Math.pow(1-p,3);
+    el.textContent=`${Math.round(n*e)} ${label}`; if(p<1) requestAnimationFrame(step); }),220);
+}
+/* Layout animation: rows glide to new places when items are added or removed */
+let scanRendered=false;
+function snapshot(box){
+  if($("scr-scan").hidden||!scanRendered) return null;
+  const m={k:new Map(),r:new Map()};
+  for(const c of box.children) if(c.dataset.k) m.k.set(c.dataset.k,c.getBoundingClientRect().top);
+  box.querySelectorAll("[data-id]").forEach(el=>m.r.set(el.dataset.id,el.getBoundingClientRect().top-el.parentElement.getBoundingClientRect().top));
+  return m;
+}
+function flip(box,b){
+  scanRendered=true; if(!b||reduce||$("scr-scan").hidden) return;
+  const E="cubic-bezier(.2,.8,.2,1)";
+  for(const c of box.children){ const t=b.k.get(c.dataset.k); if(t==null) continue; const dy=t-c.getBoundingClientRect().top;
+    if(Math.abs(dy)>1) c.animate([{transform:`translateY(${dy}px)`},{transform:"none"}],{duration:340,easing:E}); }
+  let n=0;
+  box.querySelectorAll("[data-id]").forEach(el=>{
+    const now=el.getBoundingClientRect().top-el.parentElement.getBoundingClientRect().top, was=b.r.get(el.dataset.id);
+    if(was==null) el.animate([{opacity:0,transform:"translateX(18px)"},{opacity:1,transform:"none"}],{duration:380,delay:Math.min(n++,8)*55,easing:E,fill:"backwards"});
+    else if(Math.abs(was-now)>1) el.animate([{transform:`translateY(${was-now}px)`},{transform:"none"}],{duration:340,easing:E});
+  });
 }
 $("navAdd").innerHTML=svg("plus"); $("navAdd").onclick=()=>openItem(null);
 const nav=$("nav"); function onScroll(){nav.classList.toggle("scrolled",window.scrollY>36);}
@@ -484,7 +541,7 @@ let mode="loading", sampleFn=null, maxPhotos=5, photos=[];
 const HERO=`<svg class="hero-art" viewBox="0 0 120 120" aria-hidden="true"><path class="ha-paper" d="M38 26a4 4 0 0 1 4-4h36a4 4 0 0 1 4 4v70l-5.5-4-5.5 4-5.5-4-5.5 4-5.5-4-5.5 4-5.5-4-5.5 4z"/><path class="ha-line" d="M47 37h26M47 47h18M47 57h22M47 67h14M47 80h26"/><path class="ha-corner" d="M14 34V20a6 6 0 0 1 6-6h14M86 14h14a6 6 0 0 1 6 6v14M106 86v14a6 6 0 0 1-6 6H86M34 106H20a6 6 0 0 1-6-6V86"/><line class="ha-scan" x1="24" x2="96" y1="60" y2="60"/></svg>`;
 
 function renderScan(){
-  const box=$("scanBody"); box.textContent="";
+  const box=$("scanBody"); const before=snapshot(box); box.textContent="";
   const res=evaluate(), st=itemStatus(res);
   // Trip summary
   box.append(h("div",{class:"sec"},h("div",{class:"group icons"},
@@ -520,12 +577,12 @@ function renderScan(){
   for(const it of items){
     const c=CATS[it.cat]||CATS.other, k=st[it.id]||"allowed", S=STATUS[k];
     const sub=[qtyText(it), it.value!=null&&it.value!==""?money(it.value):null, it.origin||null].filter(Boolean).join(" · ");
-    grp.append(h("button",{type:"button",class:"row",onclick:()=>openItem(it)},tile(c.icon,c.color),
+    grp.append(h("button",{type:"button",class:"row","data-id":String(it.id),onclick:()=>openItem(it)},tile(c.icon,c.color),
       h("span",{class:"main"},h("span",{class:"t"},it.name||c.label),h("span",{class:"s num"},sub)),
       h("span",{class:"st",style:`--c:var(--${S.color})`},h("span",{class:"dot"}),S.short),ic("chev","chev")));
   }
-  grp.append(h("button",{type:"button",class:"row action",onclick:()=>openItem(null)},tile("plus","blue"),h("span",{class:"t"},"Add Item")));
-  if(!items.length) grp.append(h("button",{type:"button",class:"row action",onclick:loadSample},tile("sparkle","indigo"),h("span",{class:"t"},"Try a Sample JB Trip")));
+  grp.append(h("button",{type:"button",class:"row action","data-id":"add",onclick:()=>openItem(null)},tile("plus","blue"),h("span",{class:"t"},"Add Item")));
+  if(!items.length) grp.append(h("button",{type:"button",class:"row action","data-id":"sample",onclick:loadSample},tile("sparkle","indigo"),h("span",{class:"t"},"Try a Sample JB Trip")));
   sec.append(grp);
   sec.append(h("div",{class:"sf"},items.length?"Tap an item to fix its name, amount or price.":"Scan a photo, add items yourself, or load the sample trip to see how it works."));
   box.append(sec);
@@ -534,17 +591,22 @@ function renderScan(){
     box.append(h("button",{type:"button",class:"btn fill",onclick:()=>go("results")},n?`See What to Do · ${n} to Act On`:"See Results"));
   }
   box.append(h("p",{class:"sf",style:"text-align:center;margin:-10px 0 0"},"ClearLane is a guide only. ICA officers make the final decision."));
+  const ks=["trip","card","items"]; if(items.length) ks.push("cta"); ks.push("foot");
+  Array.from(box.children).forEach((c,i)=>{c.dataset.k=ks[i];});
+  flip(box,before);
 }
 function tripText(){return [`${trip.trav} ${trip.trav>1?"people":"person"}`,trip.ge48?"48 h or more away":"Under 48 h away",trip.fromMY?"From Malaysia":"Not from Malaysia"].join(" · ");}
 function itemStatus(res){const m={}; for(const r of res) for(const id of r.ids){ if(!m[id]||STATUS[r.k].rank>STATUS[m[id]].rank) m[id]=r.k; } return m;}
 
 /* ---------- results screen ---------- */
-function renderResults(){
+let lastBadge=0;
+function renderResults(opts={}){
   const box=$("resBody"); box.textContent="";
   const res=evaluate();
   const act=res.filter(r=>["banned","permit","declare"].includes(r.k)).length;
   const b=$("tab-results").querySelector(".badge"); if(b) b.remove();
-  if(act) $("tab-results").append(h("span",{class:"badge num","aria-label":`${act} to act on`},String(act)));
+  if(act){ const bd=h("span",{class:"badge num","aria-label":`${act} to act on`},String(act)); $("tab-results").append(bd); if(act!==lastBadge&&!reduce) bd.classList.add("pop"); }
+  lastBadge=act;
   if(!res.length){
     const e=h("div",{class:"empty"}); e.append(ic("list","big"),h("h2",null,"No Items Yet"),h("p",null,"Scan a receipt or add items to see what to declare."),h("button",{type:"button",class:"linkbtn",onclick:()=>go("scan")},"Go to Scan"));
     box.append(e); return;
@@ -555,9 +617,10 @@ function renderResults(){
   else if(has("permit")||has("declare")) v={c:"var(--v-red)",icon:"exclam",k:"Your channel",t:"Red Channel",p:"You have items to declare. You can also declare and pay ahead with the Customs@SG app."};
   else if(has("check")) v={c:"var(--v-review)",icon:"question",k:"Almost there",t:"Review Your Items",p:"A few items need more details. Fix them, or declare if you're unsure."};
   else v={c:"var(--v-green)",icon:"check",k:"Your channel",t:"Green Channel",p:"Nothing to declare, based on the items you added."};
-  const vc=h("div",{class:"verdict"+(v.cls?" "+v.cls:""),style:`--vc:${v.c}`});
-  const vs=h("span",{class:"vsym"}); vs.append(ic(v.icon)); vc.append(vs,h("span",{class:"vk"},v.k),h("h2",null,v.t),h("p",null,v.p));
-  const cn=h("div",{class:"counts"}); for(const k of ORDER){const n=res.filter(r=>r.k===k).length; if(n) cn.append(h("span",{class:"num"},`${n} ${STATUS[k].label}`));}
+  const anim=opts.animate&&!reduce;
+  const vc=h("div",{class:"verdict"+(v.cls?" "+v.cls:"")+(anim?" reveal":""),style:`--vc:${v.c}`});
+  const vs=h("span",{class:"vsym"}); const vi=ic(v.icon); if(anim){vi.classList.add("draw"); vi.querySelectorAll("path,circle").forEach(x=>x.setAttribute("pathLength","1"));} vs.append(vi); vc.append(vs,h("span",{class:"vk"},v.k),h("h2",null,v.t),h("p",null,v.p));
+  const cn=h("div",{class:"counts"}); for(const k of ORDER){const n=res.filter(r=>r.k===k).length; if(n){ const sp=h("span",{class:"num"},`${n} ${STATUS[k].label}`); cn.append(sp); if(anim) countUp(sp,n,STATUS[k].label); }}
   vc.append(cn); box.append(vc);
   for(const k of ORDER){
     const list=res.filter(r=>r.k===k); if(!list.length) continue;
@@ -630,6 +693,33 @@ function closeSheet(){
   $("dim").classList.remove("open"); $("sheet").classList.remove("open"); sheetClose=null;
   setTimeout(()=>{if(!$("sheet").classList.contains("open")){$("sheet").hidden=true; if(!$("asheet").classList.contains("open")) $("dim").hidden=true;}},450);
 }
+(function sheetDrag(){
+  const sh=$("sheet"), dim=$("dim"); let y0=0,dy=0,lastY=0,lastT=0,v=0,armed=false,active=false,src="",justDragged=false;
+  const start=(y,from)=>{armed=true;active=false;src=from;y0=lastY=y;lastT=performance.now();dy=0;v=0;};
+  const move=(y,e)=>{
+    if(!armed) return; const d=y-y0;
+    if(!active){ if(Math.abs(d)<6) return; if(d<0&&src==="body"){armed=false;return;} active=true; sh.classList.add("dragging"); dim.classList.add("dragging"); }
+    if(e&&e.cancelable) e.preventDefault();
+    const now=performance.now(); v=(y-lastY)/Math.max(1,now-lastT); lastY=y; lastT=now;
+    dy=d>0?d:d*0.25; sh.style.transform=`translateY(${dy}px)`;
+    dim.style.opacity=String(Math.max(0,1-Math.max(0,dy)/sh.offsetHeight));
+  };
+  const end=()=>{
+    if(!armed) return; armed=false; if(!active) return; active=false; justDragged=true; setTimeout(()=>{justDragged=false;},60);
+    sh.classList.remove("dragging"); dim.classList.remove("dragging"); dim.style.opacity="";
+    if(dy>sh.offsetHeight*0.28||v>0.55){ sh.style.transform=""; (sheetClose||closeSheet)(); }
+    else { sh.style.transition="transform .45s var(--spring)"; sh.style.transform=""; setTimeout(()=>{sh.style.transition="";},470); }
+  };
+  const handle=t=>t.closest&&(t.closest("#grabZone")||t.closest("#sheetNav"));
+  sh.addEventListener("pointerdown",e=>{ if(e.pointerType==="touch"||!handle(e.target)) return; start(e.clientY,"handle"); });
+  addEventListener("pointermove",e=>{ if(e.pointerType!=="touch") move(e.clientY,null); });
+  addEventListener("pointerup",e=>{ if(e.pointerType!=="touch") end(); });
+  sh.addEventListener("touchstart",e=>{ const t=e.target, b=$("sheetBody");
+    if(handle(t)) start(e.touches[0].clientY,"handle"); else if(b.contains(t)&&b.scrollTop<=0) start(e.touches[0].clientY,"body"); },{passive:true});
+  sh.addEventListener("touchmove",e=>{ if(src==="body"&&$("sheetBody").scrollTop>0&&!active){armed=false;return;} move(e.touches[0].clientY,e); },{passive:false});
+  sh.addEventListener("touchend",end); sh.addEventListener("touchcancel",end);
+  sh.addEventListener("click",e=>{ if(justDragged){e.stopPropagation();e.preventDefault();} },true);
+})();
 $("dim").onclick=()=>{ if($("asheet").classList.contains("open")) closeAction(); else if(sheetClose) sheetClose(); };
 addEventListener("keydown",e=>{ if(e.key!=="Escape") return; if(!$("alert").hidden) closeAlert(); else if($("asheet").classList.contains("open")) closeAction(); else if(sheetClose) sheetClose(); });
 
@@ -813,9 +903,10 @@ async function detect(){
   mode="none"; renderScan();
 }
 
-syncTrip(); go("scan"); renderAll(); detect();
+syncTrip(); renderAll(); go("scan"); detect();
 if(!seen) setTimeout(showWelcome,350);
 })();
 </script>
+
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));}</script>
 </body></html>
